@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>Запись озвучки</title>
+<style>
+:root{--bg:#0F1B19;--ink:#F2F6F3;--mut:#8FA59E;--acc:#FF6A4D;--sea:#3CC3B8}
+*{box-sizing:border-box}html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:20px 16px;gap:16px}
+h1{font-size:20px;margin:0;color:var(--mut);font-weight:700}
+#stage{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;max-width:980px;width:100%;gap:22px;min-height:0}
+#prev,#next{color:var(--mut);font-size:clamp(16px,2vw,22px);min-height:1.4em;max-width:760px}
+#cur{font-size:clamp(28px,5vw,56px);font-weight:800;line-height:1.25;text-wrap:balance}
+#cnt{font-size:120px;font-weight:900;color:var(--acc)}
+.bar{width:min(520px,90%);height:10px;background:#1E322E;border-radius:99px;overflow:hidden}
+#lvl{height:100%;width:0;background:var(--sea);transition:width .08s}
+.row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+button,a.b{font:800 18px system-ui;border:0;border-radius:99px;padding:16px 30px;background:var(--acc);color:#2A0E07;cursor:pointer;text-decoration:none}
+button.g,a.g{background:#223934;color:var(--ink)}
+button:disabled{opacity:.4;cursor:default}
+#info,#done{color:var(--mut);max-width:620px;text-align:center;line-height:1.5}
+#done{display:none;flex-direction:column;align-items:center;gap:16px}
+audio{width:min(520px,90vw)}
+.hint{font-size:14px;color:var(--mut)}
+</style></head><body>
+<h1>Запись озвучки · <span id="pos">0 / 0</span></h1>
+<div id="stage">
+ <div id="info">Нажми «Начать», разреши доступ к микрофону и читай вслух текст на экране. Следующая фраза включается кнопкой «Дальше» или пробелом, когда дочитал. Если оговорился, нажми «Фразу заново» и прочитай её ещё раз.</div>
+ <div id="prev"></div><div id="cur"></div><div id="next"></div>
+ <div class="bar"><div id="lvl"></div></div>
+ <div class="row">
+  <button id="start">Начать запись</button>
+  <button id="redo" class="g" disabled>Фразу заново</button>
+  <button id="go" disabled>Дальше (пробел)</button>
+ </div>
+ <div class="hint">Микрофон держи в 20–30 см. Говори спокойно, как в видео.</div>
+</div>
+<div id="done"><div>Готово! Скачай оба файла и пришли их Claude в чат.</div>
+ <audio id="pl" controls></audio>
+ <div class="row"><a class="b" id="dl" download="voice.webm">Скачать голос</a><a class="b g" id="dj" download="timings.json">Скачать тайминги</a></div>
+ <button class="g" onclick="location.reload()">Записать заново</button></div>
+<script>
+const PH=["Так выглядит сайт-визитка UGC-креатора", "Бренд заходит в профиль и по ссылке сразу видит, кто ты и что снимаешь", "22 интеграции, 22 заведения, от 1 300 просмотров на ролик", "Цифры сразу показывают, что мне можно доверять", "Здесь я рассказываю о себе: я предприниматель и смотрю на бизнес глазами владельца", "Я знаю, что показать гостям, чтобы они пришли именно к вам", "Дальше портфолио. Ролики играют прямо на странице, ничего скачивать не нужно", "Бренд за минуту видит мой стиль и качество съёмки", "В работу входит: сценарий, съёмка, монтаж, субтитры и права на рекламу", "Reels, пост, закреп в сетке или сторис. Цена по запросу", "Бриф, сценарий, съёмка, правки и готовое видео", "Окно с акцией цепляет клиента, пока ему интересно: до 15 декабря на закреп действует спеццена", "Заявка приходит сразу мне в Telegram", "Клиент заполняет форму за полминуты", "Хочешь такой же сайт? Первым пяти делаю бесплатно, платишь только за домен", "Пиши в директ слово «САЙТ»"];
+const $=id=>document.getElementById(id);
+let i=0,rec,chunks=[],t0=0,marks=[],stream,ac,an,raf;
+function show(){ $('pos').textContent=(Math.min(i+1,PH.length))+' / '+PH.length;
+ $('prev').textContent=i>0?PH[i-1]:''; $('cur').textContent=PH[i]||''; $('next').textContent=PH[i+1]||''; }
+$('start').onclick=async()=>{
+ try{ stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}}); }
+ catch(e){ $('info').textContent='Нет доступа к микрофону. Нажми значок замка слева от адреса, разреши микрофон и обнови страницу.'; return; }
+ $('start').disabled=true; $('info').style.display='none';
+ ac=new (window.AudioContext||window.webkitAudioContext)(); an=ac.createAnalyser(); an.fftSize=512;
+ ac.createMediaStreamSource(stream).connect(an); const buf=new Uint8Array(an.fftSize);
+ (function loop(){ an.getByteTimeDomainData(buf); let m=0; for(const v of buf)m=Math.max(m,Math.abs(v-128)); $('lvl').style.width=Math.min(100,m*1.6)+'%'; raf=requestAnimationFrame(loop)})();
+ for(let n=3;n>0;n--){ $('cur').innerHTML='<div id="cnt">'+n+'</div>'; $('prev').textContent='';$('next').textContent='Приготовься'; await new Promise(r=>setTimeout(r,900)); }
+ rec=new MediaRecorder(stream); rec.ondataavailable=e=>chunks.push(e.data); rec.onstop=finish; rec.start(250);
+ t0=performance.now(); i=0; marks=[]; marks.push({i:0,t:0}); show(); $('go').disabled=false; $('redo').disabled=false;
+};
+function now(){return +((performance.now()-t0)/1000).toFixed(2)}
+function next(){ if(!rec||rec.state!=='recording')return; i++; if(i>=PH.length){ marks.push({i:PH.length,t:now()}); rec.stop(); return;} marks.push({i,t:now()}); show(); }
+$('go').onclick=next;
+$('redo').onclick=()=>{ if(rec&&rec.state==='recording'){ marks.push({i,t:now(),redo:true}); } };
+addEventListener('keydown',e=>{ if(e.code==='Space'){e.preventDefault(); next();} });
+function finish(){ cancelAnimationFrame(raf); stream.getTracks().forEach(t=>t.stop());
+ const blob=new Blob(chunks,{type:rec.mimeType||'audio/webm'}); const ext=(rec.mimeType||'').includes('mp4')?'m4a':'webm';
+ const url=URL.createObjectURL(blob); $('pl').src=url; $('dl').href=url; $('dl').download='voice.'+ext;
+ const js=new Blob([JSON.stringify({phrases:PH,marks},null,1)],{type:'application/json'}); $('dj').href=URL.createObjectURL(js);
+ $('stage').style.display='none'; $('done').style.display='flex'; document.querySelector('h1').style.display='none'; }
+show();
+</script></body></html>
